@@ -4,10 +4,18 @@ class Mdopen < Formula
   url "https://github.com/tangentyh/mdopen/releases/download/v1.0.0/mdopen-1.0.0.tar.gz"
   sha256 "7f590466286a7302e0baafe1ecdde95488a6d9dd1c597291eaebde2420479fe3"
   license "MIT"
+  head "https://github.com/tangentyh/mdopen.git", branch: "main"
 
   livecheck do
     url :stable
     strategy :github_latest
+  end
+
+  bottle do
+    root_url "https://github.com/tangentyh/homebrew-tap/releases/download/mdopen-1.0.0"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "220a02343818408fd0cbe717992ab05bfbe0906080336784cde4b48fbe60b6e9"
+    sha256 cellar: :any_skip_relocation, x86_64_linux: "46909181a111c080d343aef2db4cc6f765ce39ee5fc1b073c7aea305400bb1d9"
   end
 
   depends_on "pandoc"
