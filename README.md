@@ -23,7 +23,7 @@ Or, in a `brew bundle` `Brewfile`:
 
 ```ruby
 tap "tangentyh/tap"
-brew "<formula>"
+brew "mdopen"
 ```
 
 ## Documentation
