@@ -40,13 +40,15 @@ jobs:
   pr-pull:
     runs-on: ubuntu-latest
     permissions:
-      # Read-only. The one write (pushing the bottle commit to the pull request
-      # branch) uses the app token below, because pushes made with `GITHUB_TOKEN`
-      # do not trigger other workflows and the required `test-bot` checks would
-      # never re-run on the bottle commit.
+      # `GITHUB_TOKEN` needs `actions: read` to download bottle artifacts and
+      # `contents: write` so `brew pr-upload` can create the GitHub Release and
+      # upload bottle tarballs. Pushing the bottle commit to the pull request
+      # branch still uses the app token below, because pushes made with
+      # `GITHUB_TOKEN` do not trigger other workflows and the required
+      # `test-bot` checks would never re-run on the bottle commit.
       actions: read
       attestations: write
-      contents: read
+      contents: write
       id-token: write
       issues: read
       pull-requests: read
@@ -104,9 +106,9 @@ jobs:
       - name: Pull bottles
         id: pull_bottles
         env:
-          # Downloading the bottle artifacts needs `actions: read`, which the app
-          # token does not have. Everything `brew pr-pull` does with this token is
-          # a read.
+          # Downloading bottle artifacts needs `actions: read` (which the app
+          # token does not have) and `brew pr-upload` needs `contents: write` to
+          # create/publish the GitHub Release and upload bottle tarballs.
           HOMEBREW_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_GIT_COMMITTER_NAME: ${{ steps.git_setup.outputs.name }}
           HOMEBREW_GIT_COMMITTER_EMAIL: ${{ steps.git_setup.outputs.email }}
