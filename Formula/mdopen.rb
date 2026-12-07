@@ -4,6 +4,7 @@ class Mdopen < Formula
   url "https://github.com/tangentyh/mdopen/releases/download/v1.0.0/mdopen-1.0.0.tar.gz"
   sha256 "7f590466286a7302e0baafe1ecdde95488a6d9dd1c597291eaebde2420479fe3"
   license "MIT"
+  head "https://github.com/tangentyh/mdopen.git", branch: "main"
 
   livecheck do
     url :stable
