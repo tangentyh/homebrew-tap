@@ -11,8 +11,9 @@ on:
     # Every day at 4:25 UTC
     - cron: 25 4 * * *
     # Retry slot at 12:25 UTC: GitHub does not retry scheduled workflows, and a
-    # `macos-latest` job can sit in the queue and be cancelled without running a
-    # single step when hosted macOS arm64 capacity is exhausted (seen 2026-11-25).
+    # `macos-latest` job (when a cask actually needs bumping) can sit in the
+    # queue and be cancelled without running a single step when hosted macOS
+    # arm64 capacity is exhausted (seen 2026-11-25, 2026-12-15/16).
     # `brew bump` is idempotent: with nothing newer to bump this run is a no-op.
     - cron: 25 12 * * *
   workflow_dispatch:
@@ -23,30 +24,118 @@ defaults:
   run:
     shell: bash -xeuo pipefail {0}
 
+# Re-runs and the retry slot must not overlap: two concurrent `brew bump`
+# runs race to open PRs for the same package. Never cancel a bump midway.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   autobump:
+    # Run formula bumps and cask livecheck on `ubuntu-latest` so daily runs do
+    # not depend on hosted macOS arm64 runner capacity. Only when a cask has an
+    # unbumped newer version does `bump-casks` acquire a macOS runner.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      # The minted GitHub App token (not GITHUB_TOKEN) does the pushing and PR
+      # creation, so GITHUB_TOKEN needs nothing beyond read access.
+      contents: read
+    outputs:
+      casks-outdated: ${{ steps.check_casks.outputs.outdated }}
+    steps:
+      # App installation token: expires after 1 hour, is minted per run and is
+      # revoked when the job finishes. Unlike GITHUB_TOKEN, pushes and pull
+      # requests it creates DO trigger workflows (e.g. tests.yml).
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.AUTOBUMP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOBUMP_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Set up Homebrew
+        id: set-up-homebrew
+        uses: Homebrew/actions/setup-homebrew@b5774e604ae5b43db5b6eb59a831cb604f1ce660 # 2026.12.07.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Set up git
+        id: git_setup
+        uses: Homebrew/actions/git-user-config@b5774e604ae5b43db5b6eb59a831cb604f1ce660 # 2026.12.07.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          # Commit as the app's bot user rather than the human who triggered the
+          # run. If the app is renamed, this slug must be updated.
+          username: ${{ steps.app-token.outputs.app-slug }}[bot]
+
+      - name: Bump formulae
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ steps.app-token.outputs.token }}
+          HOMEBREW_GIT_COMMITTER_NAME: ${{ steps.git_setup.outputs.name }}
+          HOMEBREW_GIT_COMMITTER_EMAIL: ${{ steps.git_setup.outputs.email }}
+          TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
+        run: brew bump --no-fork --open-pr --formulae --bump-synced --tap="$TAP_NAME"
+
+      - name: Check casks for updates
+        id: check_casks
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          HOMEBREW_GITHUB_API_TOKEN: ${{ steps.app-token.outputs.token }}
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_ENV_HINTS: "1"
+          TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
+        run: |
+          brew install-bundler-gems --add-groups=livecheck
+          livecheck_json=$(brew livecheck --casks --quiet --json --tap="$TAP_NAME")
+          printf '%s\n' "$livecheck_json"
+          printf '%s\n' "$livecheck_json" | jq empty
+
+          if printf '%s\n' "$livecheck_json" | jq -e 'any(.[]; .status == "error")' > /dev/null
+          then
+            echo "::error::brew livecheck reported an error for one or more casks"
+            exit 1
+          fi
+
+          open_pr_titles=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json title --jq '[.[].title]')
+          outdated=$(printf '%s\n' "$livecheck_json" | jq -r --argjson prs "$open_pr_titles" '
+            [
+              .[]
+              | select(.version?.outdated == true)
+              | "\(.cask) \(.version.latest)" as $pr_title
+              | select(($prs | index($pr_title)) == null)
+              | .cask
+            ] | join(" ")
+          ')
+
+          if [[ -n "$outdated" ]]
+          then
+            echo "Outdated casks needing a bump PR: $outdated"
+            echo "outdated=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "All casks are up to date or already have an open bump PR"
+            echo "outdated=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  bump-casks:
     # Not ubuntu-latest, unlike the `brew tap-new` template this file came from: `brew bump`
     # audits the cask it is about to bump, and auditing an `app` stanza reads the bundle's
     # Info.plist with plutil, which is macOS-only. On Linux the audit dies with
     # "/usr/bin/env: 'plutil': No such file or directory" (exit 127) *after* downloading the
     # new release, so no PR is opened and the cask silently stays on the old version.
+    needs: autobump
+    if: needs.autobump.outputs.casks-outdated == 'true'
     runs-on: macos-latest
     # A runner that is never acquired (or a step that hangs) would otherwise sit
     # here silently; a stalled queue is reported as a failed job within 30m.
     timeout-minutes: 30
-    # Re-runs and the retry slot must not overlap: two concurrent `brew bump`
-    # runs race to open PRs for the same cask. Never cancel a bump midway.
-    concurrency:
-      group: ${{ github.workflow }}
-      cancel-in-progress: false
     permissions:
-      # The Minted GitHub App token (not GITHUB_TOKEN) does the pushing and PR
+      # The minted GitHub App token (not GITHUB_TOKEN) does the pushing and PR
       # creation, so GITHUB_TOKEN needs nothing beyond read access.
       contents: read
     steps:
-      # App installation token: expires after 1 hour, is minted per run and is
-      # revoked when the job finishes. Unlike GITHUB_TOKEN, pushes and pull
-      # requests it creates DO trigger workflows (e.g. tests.yml).
       - name: Create GitHub App token
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -78,11 +167,3 @@ jobs:
           HOMEBREW_GIT_COMMITTER_EMAIL: ${{ steps.git_setup.outputs.email }}
           TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
         run: brew bump --no-fork --open-pr --casks --tap="$TAP_NAME"
-
-      - name: Bump formulae
-        env:
-          HOMEBREW_GITHUB_API_TOKEN: ${{ steps.app-token.outputs.token }}
-          HOMEBREW_GIT_COMMITTER_NAME: ${{ steps.git_setup.outputs.name }}
-          HOMEBREW_GIT_COMMITTER_EMAIL: ${{ steps.git_setup.outputs.email }}
-          TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
-        run: brew bump --no-fork --open-pr --formulae --bump-synced --tap="$TAP_NAME"
