@@ -1,8 +1,8 @@
 class Mdopen < Formula
   desc "Render GitHub-Flavored Markdown to a self-contained HTML5 file and open it"
   homepage "https://github.com/tangentyh/mdopen"
-  url "https://github.com/tangentyh/mdopen/releases/download/v1.0.0/mdopen-1.0.0.tar.gz"
-  sha256 "7f590466286a7302e0baafe1ecdde95488a6d9dd1c597291eaebde2420479fe3"
+  url "https://github.com/tangentyh/mdopen/releases/download/v1.1.0/mdopen-1.1.0.tar.gz"
+  sha256 "446f0e4acf38d8b51a6f5eb37b026cec8d49490537969612d33898f909fa1bbe"
   license "MIT"
   head "https://github.com/tangentyh/mdopen.git", branch: "main"
 
