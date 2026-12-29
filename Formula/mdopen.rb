@@ -1,21 +1,14 @@
 class Mdopen < Formula
   desc "Render GitHub-Flavored Markdown to a self-contained HTML5 file and open it"
   homepage "https://github.com/tangentyh/mdopen"
-  url "https://github.com/tangentyh/mdopen/releases/download/v1.0.0/mdopen-1.0.0.tar.gz"
-  sha256 "7f590466286a7302e0baafe1ecdde95488a6d9dd1c597291eaebde2420479fe3"
+  url "https://github.com/tangentyh/mdopen/releases/download/v1.1.0/mdopen-1.1.0.tar.gz"
+  sha256 "446f0e4acf38d8b51a6f5eb37b026cec8d49490537969612d33898f909fa1bbe"
   license "MIT"
   head "https://github.com/tangentyh/mdopen.git", branch: "main"
 
   livecheck do
     url :stable
     strategy :github_latest
-  end
-
-  bottle do
-    root_url "https://github.com/tangentyh/homebrew-tap/releases/download/mdopen-1.0.0"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "220a02343818408fd0cbe717992ab05bfbe0906080336784cde4b48fbe60b6e9"
-    sha256 cellar: :any_skip_relocation, x86_64_linux: "46909181a111c080d343aef2db4cc6f765ce39ee5fc1b073c7aea305400bb1d9"
   end
 
   depends_on "pandoc"
